@@ -56,7 +56,7 @@
             android:foregroundServiceType="dataSync|mediaPlayback" />
 
         <receiver
-            android:name=".R"
+            android:name=".B"
             android:exported="false" />
 
         <provider
