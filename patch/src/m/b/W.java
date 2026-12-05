@@ -863,6 +863,7 @@ public class W extends P {
                 saveTabs();
                 updateHeader();
                 return GeckoResult.fromValue(nt.sess);
+            }
                 @Override
             public GeckoResult<String> onLoadError(GeckoSession s, String uri, WebRequestError err) {
                 String msg = (err != null) ? ("Error " + err.code) : "Page load failed";
@@ -878,7 +879,6 @@ public class W extends P {
                 } catch (Exception e) {
                     return GeckoResult.fromValue(null);
                 }
-            }
             }
         });
 
