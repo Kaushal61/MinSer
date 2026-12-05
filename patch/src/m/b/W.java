@@ -422,7 +422,8 @@ public class W extends P {
         progBar = new View(act);
         progBar.setBackgroundColor(0xFF000000);
         progBar.setVisibility(View.GONE);
-        pWrap.addView(progBar, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
+        progBar.setPivotX(0f);
+        pWrap.addView(progBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(pWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
 
         findBar = new LinearLayout(act);
