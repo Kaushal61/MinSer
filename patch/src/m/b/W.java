@@ -69,7 +69,7 @@ public class W extends P {
     private static final int F_DATA = 2;
     private static final int F_CACHE = 4;
     private static final long CACHE_CAP = 50L * 1024 * 1024;
-    private static final int MAX_LIVE = 3;
+    private static final int MAX_LIVE = 4;
     private static final int REQ_FILE = 4101;
     private static final int REQ_PERM = 4102;
     private static final int REQ_DL_PERM = 4103;
@@ -127,7 +127,32 @@ public class W extends P {
         sp = a.getApplicationContext().getSharedPreferences("mb_w", 0);
         dens = a.getResources().getDisplayMetrics().density;
         if (rt == null) {
+            File cfg = new File(a.getApplicationContext().getFilesDir(), "gv_opt.yml");
+            try (FileOutputStream fos = new FileOutputStream(cfg)) {
+                fos.write(("prefs:\n"
+                    + "  fission.autostart: false\n"
+                    + "  fission.webContentIsolationStrategy: 0\n"
+                    + "  dom.ipc.processCount: 1\n"
+                    + "  dom.ipc.processCount.webIsolated: 1\n"
+                    + "  dom.ipc.processPrelaunch.enabled: false\n"
+                    + "  dom.ipc.keepProcessesAlive.web: 0\n"
+                    + "  browser.tabs.unloadOnLowMemory: false\n"
+                    + "  browser.sessionhistory.max_total_viewers: 0\n"
+                    + "  browser.cache.memory.capacity: 16384\n"
+                    + "  browser.cache.memory.max_entry_size: 2048\n"
+                    + "  image.mem.surfacecache.max_size_kb: 16384\n"
+                    + "  image.mem.min_discard_timeout_ms: 5000\n"
+                    + "  media.memory_cache_max_size: 16384\n"
+                    + "  javascript.options.mem.high_water_mark: 32\n"
+                    + "  dom.min_background_timeout_value: 10000\n"
+                    + "  network.prefetch-next: false\n"
+                    + "  network.dns.disablePrefetch: true\n"
+                    + "  network.predictor.enabled: false\n"
+                    + "  toolkit.telemetry.enabled: false\n"
+                    + "  datareporting.healthreport.uploadEnabled: false\n").getBytes("UTF-8"));
+            } catch (Exception ignored) {}
             GeckoRuntimeSettings gs = new GeckoRuntimeSettings.Builder()
+                .configFilePath(cfg.getAbsolutePath())
                 .consoleOutput(false)
                 .aboutConfigEnabled(false)
                 .remoteDebuggingEnabled(false)
