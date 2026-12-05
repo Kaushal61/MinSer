@@ -164,10 +164,10 @@ public class W extends P {
                     + "  browser.sessionhistory.max_total_viewers: 0\n"
                     + "  browser.cache.memory.capacity: 16384\n"
                     + "  browser.cache.memory.max_entry_size: 2048\n"
-                    + "  image.mem.surfacecache.max_size_kb: 16384\n"
-                    + "  image.mem.min_discard_timeout_ms: 5000\n"
+                    + "  image.mem.surfacecache.max_size_kb: 24576\n"
+                    + "  image.mem.min_discard_timeout_ms: 15000\n"
                     + "  media.memory_cache_max_size: 16384\n"
-                    + "  javascript.options.mem.high_water_mark: 32\n"
+                    + "  javascript.options.mem.high_water_mark: 48\n"
                     + "  dom.min_background_timeout_value: 10000\n"
                     + "  network.prefetch-next: false\n"
                     + "  network.dns.disablePrefetch: true\n"
@@ -185,6 +185,7 @@ public class W extends P {
                 .inputAutoZoomEnabled(false)
                 .build();
             rt = GeckoRuntime.create(a.getApplicationContext(), gs);
+            exec = new GeckoWebExecutor(rt);
         }
         buildUi();
         applySysUi();
@@ -212,6 +213,7 @@ public class W extends P {
 
     @Override
     public void onStart() {
+        if (mediaSvcOn) stopMediaService();
         Tab t = curTab();
         if (t != null && t.sess != null) {
             t.sess.setActive(true);
@@ -223,10 +225,35 @@ public class W extends P {
     public void onStop() {
         Tab t = curTab();
         if (t != null && t.sess != null) {
-            t.sess.setFocused(false);
-            t.sess.setActive(false);
+            if (bgPlay && (mediaPlaying || activeMs != null)) {
+                startMediaService();
+            } else {
+                t.sess.setFocused(false);
+                t.sess.setActive(false);
+            }
         }
         saveTabs();
+    }
+
+    @Override
+    public void onUserLeaveHint() {
+        if (isFull && act != null && act.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            try {
+                act.enterPictureInPictureMode(new PictureInPictureParams.Builder().build());
+            } catch (Exception ignored) {}
+        }
+    }
+
+    @Override
+    public void onPipChanged(boolean pip, Configuration c) {
+        if (topBar == null) return;
+        if (pip) {
+            topBar.setVisibility(View.GONE);
+            findBar.setVisibility(View.GONE);
+            progBar.setVisibility(View.GONE);
+        } else if (!isFull) {
+            topBar.setVisibility(View.VISIBLE);
+        }
     }
 
     @Override
