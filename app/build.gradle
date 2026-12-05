@@ -12,7 +12,7 @@ android {
         targetSdk 29
         versionCode 1
         versionName '1.0'
-        resourceConfigurations += ['en']
+        
         ndk {
             abiFilters 'armeabi-v7a'
         }
@@ -31,7 +31,7 @@ android {
     }
 
     androidResources {
-        noCompress += ['ja']
+    localeFilters += ['en']
     }
 
     packaging {
