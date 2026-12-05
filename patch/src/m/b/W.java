@@ -1483,18 +1483,81 @@ public class W extends P {
         startDownloadService(task);
     }
 
+    private void downloadWithCookies(String uri, boolean priv) {
+        if (uri == null || uri.isEmpty()) return;
+        if (exec == null) {
+            enqueueDownload(new DlTask(uri, guessFilename(uri, null), -1, null));
+            return;
+        }
+        Toast.makeText(act, "Starting download...", Toast.LENGTH_SHORT).show();
+        int flags = priv ? GeckoWebExecutor.FETCH_FLAGS_PRIVATE : GeckoWebExecutor.FETCH_FLAGS_NONE;
+        exec.fetch(new WebRequest.Builder(uri).build(), flags).accept(r -> {
+            if (r != null && r.body != null) {
+                long len = -1;
+                if (r.headers != null) {
+                    for (Map.Entry<String, String> e : r.headers.entrySet()) {
+                        if ("content-length".equalsIgnoreCase(e.getKey())) {
+                            try { len = Long.parseLong(e.getValue().trim()); } catch (Exception ignored) {}
+                        }
+                    }
+                }
+                enqueueDownload(new DlTask(r.uri, guessFilename(r.uri, r.headers), len, r.body));
+            } else {
+                enqueueDownload(new DlTask(uri, guessFilename(uri, null), -1, null));
+            }
+        }, err -> {
+            enqueueDownload(new DlTask(uri, guessFilename(uri, null), -1, null));
+        });
+    }
+
     private void startDownloadService(DlTask task) {
+        dlCancel = false;
         dlQ.add(task);
         Toast.makeText(act, "Downloading: " + task.name, Toast.LENGTH_SHORT).show();
-        Intent si = new Intent(act, S.class);
+        Intent si = new Intent(act, S.class).setAction(ACT_SVC_DL);
         act.startForegroundService(si);
+    }
+
+    private void startMediaService() {
+        if (act == null) return;
+        mediaSvcOn = true;
+        Intent si = new Intent(act, S.class).setAction(ACT_SVC_MEDIA);
+        act.startForegroundService(si);
+    }
+
+    private void stopMediaService() {
+        mediaSvcOn = false;
+        Service s = svc;
+        if (s == null) return;
+        NotificationManager nm = (NotificationManager) s.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (dlBusy) {
+            if (nm != null) nm.cancel(102);
+        } else {
+            s.stopForeground(true);
+            s.stopSelf();
+        }
+    }
+
+    private void updateMediaNotif() {
+        Service s = svc;
+        if (s == null || !mediaSvcOn) return;
+        NotificationManager nm = (NotificationManager) s.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(102, buildMediaNotif(s));
     }
 
     @Override
     public int onServiceStart(Service s, Intent i, int f, int id) {
+        svc = s;
         NotificationManager nm = (NotificationManager) s.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
             nm.createNotificationChannel(new NotificationChannel("mb_dl", "Downloads", NotificationManager.IMPORTANCE_LOW));
+            nm.createNotificationChannel(new NotificationChannel("mb_media", "Media", NotificationManager.IMPORTANCE_LOW));
+        }
+        String a = (i != null) ? i.getAction() : ACT_SVC_DL;
+        if (ACT_SVC_MEDIA.equals(a)) {
+            mediaSvcOn = true;
+            s.startForeground(102, buildMediaNotif(s));
+            return Service.START_NOT_STICKY;
         }
         s.startForeground(101, buildNotif(s, "Downloading", "Starting..."));
         if (!dlBusy) {
@@ -1504,13 +1567,72 @@ public class W extends P {
         return Service.START_NOT_STICKY;
     }
 
+    @Override
+    public void onServiceDestroy(Service s) {
+        if (svc == s) svc = null;
+        mediaSvcOn = false;
+    }
+
+    @Override
+    public void onReceive(Context c, Intent i) {
+        if (i == null || i.getAction() == null) return;
+        String a = i.getAction();
+        if (ACT_DL_CANCEL.equals(a)) {
+            dlCancel = true;
+            dlQ.clear();
+            new Thread(() -> {
+                try {
+                    InputStream s = activeDlIn;
+                    if (s != null) s.close();
+                } catch (Exception ignored) {}
+            }).start();
+        } else if (ACT_M_TOGGLE.equals(a)) {
+            ui.post(() -> {
+                MediaSession ms = activeMs;
+                if (ms != null) {
+                    if (mediaPlaying) ms.pause();
+                    else ms.play();
+                }
+            });
+        } else if (ACT_M_STOP.equals(a)) {
+            ui.post(() -> {
+                MediaSession ms = activeMs;
+                if (ms != null) ms.stop();
+                mediaPlaying = false;
+                stopMediaService();
+            });
+        }
+    }
+
     private Notification buildNotif(Context c, String title, String text) {
+        PendingIntent cancelPi = PendingIntent.getBroadcast(
+            c, 1, new Intent(c, B.class).setAction(ACT_DL_CANCEL),
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(c, "mb_dl")
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
             .setContentText(text)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
+            .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Cancel", cancelPi).build())
+            .build();
+    }
+
+    private Notification buildMediaNotif(Context c) {
+        PendingIntent togPi = PendingIntent.getBroadcast(
+            c, 2, new Intent(c, B.class).setAction(ACT_M_TOGGLE),
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stopPi = PendingIntent.getBroadcast(
+            c, 3, new Intent(c, B.class).setAction(ACT_M_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(c, "mb_media")
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(mediaTitle)
+            .setContentText(mediaPlaying ? "Playing in background" : "Paused")
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, mediaPlaying ? "Pause" : "Play", togPi).build())
+            .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Stop", stopPi).build())
             .build();
     }
 
@@ -1518,17 +1640,23 @@ public class W extends P {
         NotificationManager nm = (NotificationManager) s.getSystemService(Context.NOTIFICATION_SERVICE);
         try {
             DlTask task;
-            while ((task = dlQ.poll()) != null) {
+            while (!dlCancel && (task = dlQ.poll()) != null) {
                 downloadOne(s, nm, task);
             }
         } finally {
             dlBusy = false;
-            s.stopForeground(true);
-            s.stopSelf();
+            activeDlIn = null;
+            if (mediaSvcOn) {
+                if (nm != null) nm.cancel(101);
+            } else {
+                s.stopForeground(true);
+                s.stopSelf();
+            }
         }
     }
 
     private void downloadOne(Service s, NotificationManager nm, DlTask t) {
+        if (dlCancel) return;
         File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         if (s.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED || (!dir.exists() && !dir.mkdirs())) {
             dir = s.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
@@ -1547,12 +1675,17 @@ public class W extends P {
                 if (total <= 0) total = conn.getContentLengthLong();
                 in = conn.getInputStream();
             }
+            if (dlCancel) {
+                try { in.close(); } catch (Exception ignored) {}
+                return;
+            }
+            activeDlIn = in;
             try (InputStream is = in; OutputStream os = new FileOutputStream(out)) {
                 byte[] buf = new byte[16384];
                 int n;
                 long done = 0;
                 long last = 0;
-                while ((n = is.read(buf)) > 0) {
+                while (!dlCancel && (n = is.read(buf)) > 0) {
                     os.write(buf, 0, n);
                     done += n;
                     long now = System.currentTimeMillis();
@@ -1561,14 +1694,21 @@ public class W extends P {
                         nm.notify(101, buildNotif(s, out.getName(), fmtProg(done, total)));
                     }
                 }
+                if (dlCancel) {
+                    out.delete();
+                    ui.post(() -> Toast.makeText(s.getApplicationContext(), "Canceled: " + t.name, Toast.LENGTH_SHORT).show());
+                    return;
+                }
                 recordDownload(s, out.getName(), out.getAbsolutePath(), fmtSize(done));
                 MediaScannerConnection.scanFile(s, new String[] { out.getAbsolutePath() }, null, null);
                 ui.post(() -> Toast.makeText(s.getApplicationContext(), "Saved: " + out.getName(), Toast.LENGTH_SHORT).show());
             }
         } catch (Exception e) {
             out.delete();
-            ui.post(() -> Toast.makeText(s.getApplicationContext(), "Download failed: " + t.name, Toast.LENGTH_SHORT).show());
+            String msg = dlCancel ? ("Canceled: " + t.name) : ("Download failed: " + t.name);
+            ui.post(() -> Toast.makeText(s.getApplicationContext(), msg, Toast.LENGTH_SHORT).show());
         } finally {
+            activeDlIn = null;
             if (conn != null) conn.disconnect();
         }
     }
