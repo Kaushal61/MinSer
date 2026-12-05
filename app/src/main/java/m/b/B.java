@@ -4,7 +4,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
-public class R extends BroadcastReceiver {
+public class B extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         P w = L.load(c, false);
