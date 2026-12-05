@@ -207,14 +207,10 @@ public class W extends P {
 
     @Override
     public void onTrimMemory(int l) {
-        if (l == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || l >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
-            evictOldestTab();
-        }
     }
 
     @Override
     public void onLowMemory() {
-        evictOldestTab();
     }
 
     private void evictOldestTab() {
