@@ -640,8 +640,6 @@ public class W extends P {
         }
         enforceTabLimit();
     }
-        if (urlToLoad != null && !urlToLoad.isEmpty()) t.sess.loadUri(urlToLoad);
-    }
 
     private void applyDesktop(Tab t, boolean on) {
         t.desktop = on;
@@ -996,10 +994,18 @@ public class W extends P {
                     return GeckoResult.fromValue(ContentPermission.VALUE_ALLOW);
                 }
                 if (p == PERMISSION_GEOLOCATION) {
+                    String h = hostOf(perm.uri);
+                    int saved = (h.isEmpty() || t.priv) ? 0 : sp.getInt("m_" + h, 0);
+                    if ((saved & 4) != 0) {
+                        return GeckoResult.fromValue(ContentPermission.VALUE_ALLOW);
+                    }
                     GeckoResult<Integer> r = new GeckoResult<>();
                     new AlertDialog.Builder(act)
-                        .setMessage("Allow location for " + hostOf(perm.uri) + "?")
-                        .setPositiveButton("Allow", (d, w) -> r.complete(ContentPermission.VALUE_ALLOW))
+                        .setMessage("Allow location for " + h + "?")
+                        .setPositiveButton("Allow", (d, w) -> {
+                            if (!t.priv && !h.isEmpty()) sp.edit().putInt("m_" + h, saved | 4).apply();
+                            r.complete(ContentPermission.VALUE_ALLOW);
+                        })
                         .setNegativeButton("Deny", (d, w) -> r.complete(ContentPermission.VALUE_DENY))
                         .setOnCancelListener(d -> r.complete(ContentPermission.VALUE_DENY))
                         .show();
