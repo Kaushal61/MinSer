@@ -7,6 +7,9 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.app.PendingIntent;
+import android.app.PictureInPictureParams;
+import android.content.res.Configuration;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentCallbacks2;
@@ -63,6 +66,10 @@ import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.StorageController;
 import org.mozilla.geckoview.WebResponse;
+import org.mozilla.geckoview.GeckoWebExecutor;
+import org.mozilla.geckoview.MediaSession;
+import org.mozilla.geckoview.WebRequest;
+import org.mozilla.geckoview.WebRequestError;
 
 public class W extends P {
     private static final int F_LOGIN = 1;
@@ -73,10 +80,23 @@ public class W extends P {
     private static final int REQ_FILE = 4101;
     private static final int REQ_PERM = 4102;
     private static final int REQ_DL_PERM = 4103;
+    private static final String ACT_SVC_DL = "m.b.SVC_DL";
+    private static final String ACT_SVC_MEDIA = "m.b.SVC_MEDIA";
+    private static final String ACT_DL_CANCEL = "m.b.DL_CANCEL";
+    private static final String ACT_M_TOGGLE = "m.b.M_TOGGLE";
+    private static final String ACT_M_STOP = "m.b.M_STOP";
 
     private static GeckoRuntime rt;
     private static final ConcurrentLinkedQueue<DlTask> dlQ = new ConcurrentLinkedQueue<>();
     private static volatile boolean dlBusy;
+    private static GeckoWebExecutor exec;
+    private static volatile Service svc;
+    private static volatile boolean dlCancel;
+    private static volatile InputStream activeDlIn;
+    private static volatile MediaSession activeMs;
+    private static volatile boolean mediaPlaying;
+    private static volatile boolean mediaSvcOn;
+    private static volatile String mediaTitle = "Media";
 
     private Activity act;
     private SharedPreferences sp;
@@ -84,6 +104,7 @@ public class W extends P {
     private final List<Tab> tabs = new ArrayList<>();
     private int cur = -1;
     private boolean isFull;
+    private boolean bgPlay;
     private float dens;
 
     private LinearLayout topBar;
@@ -107,6 +128,8 @@ public class W extends P {
         boolean desktop;
         boolean canBack;
         long used;
+        int lastScrollY;
+        long lastBarToggle;
         GeckoSession.SessionState state;
         GeckoSession sess;
     }
@@ -126,6 +149,7 @@ public class W extends P {
         act = a;
         sp = a.getApplicationContext().getSharedPreferences("mb_w", 0);
         dens = a.getResources().getDisplayMetrics().density;
+        bgPlay = sp.getBoolean("bg_play", false);
         if (rt == null) {
             File cfg = new File(a.getApplicationContext().getFilesDir(), "gv_opt.yml");
             try (FileOutputStream fos = new FileOutputStream(cfg)) {
