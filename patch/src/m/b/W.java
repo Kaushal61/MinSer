@@ -619,7 +619,7 @@ public class W extends P {
         t.used = System.currentTimeMillis();
         saveTabs();
         gv.releaseSession();
-        if (t.sess == null && loadIfNeeded) {
+        if (t.sess == null && loadIfNeeded && !t.url.isEmpty()) {
             String h = hostOf(t.url);
             t.priv = (getFlags(h) == 0);
             t.desktop = isDesktop(h);
@@ -726,6 +726,7 @@ public class W extends P {
             .viewportMode(t.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
             .build();
         GeckoSession gs = new GeckoSession(s);
+        gs.setPriorityHint(GeckoSession.PRIORITY_HIGH);
 
         gs.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
             private void onLoc(String url) {
