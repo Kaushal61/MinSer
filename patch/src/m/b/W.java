@@ -702,6 +702,7 @@ public class W extends P {
         GeckoSessionSettings s = new GeckoSessionSettings.Builder()
             .usePrivateMode(t.priv)
             .useTrackingProtection(false)
+            .suspendMediaWhenInactive(true)
             .userAgentMode(t.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             .viewportMode(t.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
             .build();
