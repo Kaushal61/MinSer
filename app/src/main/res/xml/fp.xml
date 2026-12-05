@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="f" path="." />
+    <cache-path name="c" path="." />
+    <external-path name="e" path="." />
+    <external-files-path name="ef" path="." />
+    <external-cache-path name="ec" path="." />
+</paths>
