@@ -1019,11 +1019,11 @@ public class W extends P {
                     items.add("Copy link");
                     acts.add(() -> copyText(el.linkUri));
                     items.add("Download link");
-                    acts.add(() -> enqueueDownload(new DlTask(el.linkUri, guessFilename(el.linkUri, null), -1, null)));
+                    acts.add(() -> downloadWithCookies(el.linkUri, t.priv));
                 }
                 if (el.srcUri != null && !el.srcUri.isEmpty()) {
                     items.add("Download media");
-                    acts.add(() -> enqueueDownload(new DlTask(el.srcUri, guessFilename(el.srcUri, null), -1, null)));
+                    acts.add(() -> downloadWithCookies(el.srcUri, t.priv));
                     items.add("Copy media link");
                     acts.add(() -> copyText(el.srcUri));
                 }
@@ -1154,6 +1154,35 @@ public class W extends P {
                 }
                 return fileRes;
             }
+            @Override
+            public GeckoResult<PromptResponse> onAuthPrompt(GeckoSession s, AuthPrompt p) {
+                GeckoResult<PromptResponse> r = new GeckoResult<>();
+                LinearLayout box = new LinearLayout(act);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setPadding(dp(16), dp(8), dp(16), dp(8));
+                EditText user = new EditText(act);
+                user.setHint("Username");
+                if (p.authOptions != null && p.authOptions.username != null) user.setText(p.authOptions.username);
+                EditText pass = new EditText(act);
+                pass.setHint("Password");
+                pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                if (p.authOptions != null && p.authOptions.password != null) pass.setText(p.authOptions.password);
+                boolean onlyPass = p.authOptions != null && (p.authOptions.flags & AuthPrompt.AuthOptions.Flags.ONLY_PASSWORD) != 0;
+                if (!onlyPass) box.addView(user);
+                box.addView(pass);
+                new AlertDialog.Builder(act)
+                    .setTitle(p.title != null ? p.title : "Sign in")
+                    .setMessage(p.message)
+                    .setView(box)
+                    .setPositiveButton("Sign in", (d, w) -> {
+                        if (onlyPass) r.complete(p.confirm(pass.getText().toString()));
+                        else r.complete(p.confirm(user.getText().toString(), pass.getText().toString()));
+                    })
+                    .setNegativeButton("Cancel", (d, w) -> r.complete(p.dismiss()))
+                    .setOnCancelListener(d -> r.complete(p.dismiss()))
+                    .show();
+                return r;
+            }
         });
 
         gs.setPermissionDelegate(new GeckoSession.PermissionDelegate() {
@@ -1168,6 +1197,10 @@ public class W extends P {
                 int p = perm.permission;
                 if (p == PERMISSION_MEDIA_KEY_SYSTEM_ACCESS || p == PERMISSION_STORAGE_ACCESS) {
                     return GeckoResult.fromValue(ContentPermission.VALUE_ALLOW);
+                }
+                if (p == PERMISSION_PERSISTENT_STORAGE) {
+                    int f = t.priv ? 0 : getFlags(hostOf(perm.uri));
+                    return GeckoResult.fromValue((f & F_DATA) != 0 ? ContentPermission.VALUE_ALLOW : ContentPermission.VALUE_DENY);
                 }
                 if (p == PERMISSION_GEOLOCATION) {
                     String h = hostOf(perm.uri);
