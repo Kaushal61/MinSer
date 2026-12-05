@@ -756,18 +756,25 @@ public class W extends P {
 
             @Override
             public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String uri) {
+                if (t.sess != null) {
+                    t.sess.setFocused(false);
+                    t.sess.setActive(false);
+                }
                 Tab nt = new Tab();
                 nt.url = uri == null ? "" : uri;
                 String h = hostOf(nt.url);
                 nt.title = h.isEmpty() ? "New Tab" : h;
                 nt.priv = (getFlags(h) == 0) && !(!t.priv && isAuthHost(h));
                 nt.desktop = isDesktop(h);
+                nt.used = System.currentTimeMillis();
                 nt.sess = createSession(nt);
                 tabs.add(nt);
                 cur = tabs.size() - 1;
                 gv.releaseSession();
                 gv.setSession(nt.sess);
                 nt.sess.setActive(true);
+                nt.sess.setFocused(true);
+                enforceTabLimit();
                 saveTabs();
                 updateHeader();
                 return GeckoResult.fromValue(nt.sess);
@@ -787,6 +794,10 @@ public class W extends P {
                     lp.width = (pw * p) / 100;
                     progBar.setLayoutParams(lp);
                 }
+            }
+            @Override
+            public void onSessionStateChange(GeckoSession s, GeckoSession.SessionState st) {
+                t.state = st;
             }
         });
 
@@ -856,12 +867,12 @@ public class W extends P {
 
             @Override
             public void onCrash(GeckoSession s) {
-                recreateSession(t, t.priv, t.desktop, t.url);
+                handleProcLoss(t);
             }
 
             @Override
             public void onKill(GeckoSession s) {
-                recreateSession(t, t.priv, t.desktop, t.url);
+                handleProcLoss(t);
             }
         });
 
@@ -981,8 +992,7 @@ public class W extends P {
             @Override
             public GeckoResult<Integer> onContentPermissionRequest(GeckoSession s, ContentPermission perm) {
                 int p = perm.permission;
-                if (p == PERMISSION_AUTOPLAY_AUDIBLE || p == PERMISSION_AUTOPLAY_INAUDIBLE
-                    || p == PERMISSION_MEDIA_KEY_SYSTEM_ACCESS || p == PERMISSION_STORAGE_ACCESS) {
+                if (p == PERMISSION_MEDIA_KEY_SYSTEM_ACCESS || p == PERMISSION_STORAGE_ACCESS) {
                     return GeckoResult.fromValue(ContentPermission.VALUE_ALLOW);
                 }
                 if (p == PERMISSION_GEOLOCATION) {
@@ -1000,13 +1010,21 @@ public class W extends P {
 
             @Override
             public void onMediaPermissionRequest(GeckoSession s, String uri, MediaSource[] v, MediaSource[] a, MediaCallback cb) {
+                String h = hostOf(uri);
+                int need = ((v != null && v.length > 0) ? 1 : 0) | ((a != null && a.length > 0) ? 2 : 0);
+                int saved = (h.isEmpty() || t.priv) ? 0 : sp.getInt("m_" + h, 0);
+                if (need != 0 && (saved & need) == need) {
+                    cb.grant(v != null && v.length > 0 ? v[0] : null, a != null && a.length > 0 ? a[0] : null);
+                    return;
+                }
                 String what = (v != null && v.length > 0 && a != null && a.length > 0) ? "Camera & Mic"
                     : (v != null && v.length > 0) ? "Camera" : "Mic";
                 new AlertDialog.Builder(act)
-                    .setMessage("Allow " + what + " for " + hostOf(uri) + "?")
-                    .setPositiveButton("Allow", (d, w) -> cb.grant(
-                        v != null && v.length > 0 ? v[0] : null,
-                        a != null && a.length > 0 ? a[0] : null))
+                    .setMessage("Allow " + what + " for " + h + "?")
+                    .setPositiveButton("Allow", (d, w) -> {
+                        if (!t.priv && !h.isEmpty()) sp.edit().putInt("m_" + h, saved | need).apply();
+                        cb.grant(v != null && v.length > 0 ? v[0] : null, a != null && a.length > 0 ? a[0] : null);
+                    })
                     .setNegativeButton("Deny", (d, w) -> cb.reject())
                     .setOnCancelListener(d -> cb.reject())
                     .show();
