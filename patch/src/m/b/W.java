@@ -830,6 +830,8 @@ public class W extends P {
                         })
                         .setNegativeButton("Cancel", null)
                         .show());
+                    return GeckoResult.fromValue(AllowOrDeny.DENY);
+                }
                 if (req.target == TARGET_WINDOW_CURRENT && t.priv && isWeb(u) && getFlags(hostOf(u)) != 0) {
                     ui.post(() -> recreateSession(t, false, isDesktop(hostOf(u)), u));
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
