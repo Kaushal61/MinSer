@@ -774,7 +774,7 @@ public class W extends P {
         GeckoSessionSettings s = new GeckoSessionSettings.Builder()
             .usePrivateMode(t.priv)
             .useTrackingProtection(false)
-            .suspendMediaWhenInactive(true)
+            .suspendMediaWhenInactive(!bgPlay)
             .userAgentMode(t.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             .viewportMode(t.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
             .build();
@@ -785,6 +785,8 @@ public class W extends P {
             private void onLoc(String url) {
                 if (url == null || url.equals("about:blank")) return;
                 t.url = url;
+                t.lastScrollY = 0;
+                if (t == curTab() && !isFull) topBar.setVisibility(View.VISIBLE);
                 String h = hostOf(url);
                 boolean wantDesk = isDesktop(h);
                 if (t.desktop != wantDesk) applyDesktop(t, wantDesk);
@@ -813,13 +815,21 @@ public class W extends P {
                 if (!low.startsWith("http://") && !low.startsWith("https://")
                     && !low.startsWith("about:") && !low.startsWith("blob:")
                     && !low.startsWith("data:") && !low.startsWith("javascript:")) {
-                    try {
-                        Intent ex = low.startsWith("intent:") ? Intent.parseUri(u, Intent.URI_INTENT_SCHEME) : new Intent(Intent.ACTION_VIEW, Uri.parse(u));
-                        ex.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        act.startActivity(ex);
-                    } catch (Exception ignored) {}
-                    return GeckoResult.fromValue(AllowOrDeny.DENY);
-                }
+                    String label = u.length() > 80 ? u.substring(0, 80) + "..." : u;
+                    ui.post(() -> new AlertDialog.Builder(act)
+                        .setTitle("Open external app?")
+                        .setMessage(label)
+                        .setPositiveButton("Open", (d, w) -> {
+                            try {
+                                Intent ex = low.startsWith("intent:") ? Intent.parseUri(u, Intent.URI_INTENT_SCHEME) : new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+                                ex.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                act.startActivity(ex);
+                            } catch (Exception ignored) {
+                                Toast.makeText(act, "No app found", Toast.LENGTH_SHORT).show();
+                            }
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show());
                 if (req.target == TARGET_WINDOW_CURRENT && t.priv && isWeb(u) && getFlags(hostOf(u)) != 0) {
                     ui.post(() -> recreateSession(t, false, isDesktop(hostOf(u)), u));
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
@@ -851,6 +861,22 @@ public class W extends P {
                 saveTabs();
                 updateHeader();
                 return GeckoResult.fromValue(nt.sess);
+                @Override
+            public GeckoResult<String> onLoadError(GeckoSession s, String uri, WebRequestError err) {
+                String msg = (err != null) ? ("Error " + err.code) : "Page load failed";
+                String safe = (uri == null) ? "" : uri.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+                String html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
+                    + "<body style='font-family:sans-serif;padding:24px;color:#222'>"
+                    + "<h3>Cannot load page</h3><p style='color:#666'>" + msg + "</p>"
+                    + "<p style='word-break:break-all;font-size:13px;color:#555'>" + safe + "</p>"
+                    + "<button onclick='location.reload()' style='padding:10px 18px;font-size:14px'>Retry</button>"
+                    + "</body></html>";
+                try {
+                    return GeckoResult.fromValue("data:text/html;charset=utf-8," + URLEncoder.encode(html, "UTF-8").replace("+", "%20"));
+                } catch (Exception e) {
+                    return GeckoResult.fromValue(null);
+                }
+            }
             }
         });
 
@@ -862,15 +888,90 @@ public class W extends P {
                     progBar.setVisibility(View.GONE);
                 } else {
                     progBar.setVisibility(View.VISIBLE);
-                    int pw = ((View) progBar.getParent()).getWidth();
-                    ViewGroup.LayoutParams lp = progBar.getLayoutParams();
-                    lp.width = (pw * p) / 100;
-                    progBar.setLayoutParams(lp);
+                    progBar.setScaleX(p / 100f);
                 }
             }
             @Override
             public void onSessionStateChange(GeckoSession s, GeckoSession.SessionState st) {
                 t.state = st;
+            }
+        });
+        gs.setScrollDelegate(new GeckoSession.ScrollDelegate() {
+            @Override
+            public void onScrollChanged(GeckoSession s, int scrollX, int scrollY) {
+                if (t != curTab() || isFull || urlBox.hasFocus() || findBar.getVisibility() == View.VISIBLE) {
+                    t.lastScrollY = scrollY;
+                    return;
+                }
+                int dy = scrollY - t.lastScrollY;
+                long now = System.currentTimeMillis();
+                if (scrollY <= dp(12)) {
+                    if (topBar.getVisibility() != View.VISIBLE) {
+                        topBar.setVisibility(View.VISIBLE);
+                        t.lastBarToggle = now;
+                    }
+                    t.lastScrollY = scrollY;
+                } else if (dy > dp(72) && now - t.lastBarToggle > 350) {
+                    if (topBar.getVisibility() != View.GONE) {
+                        topBar.setVisibility(View.GONE);
+                        t.lastBarToggle = now;
+                    }
+                    t.lastScrollY = scrollY;
+                } else if (dy < -dp(56) && now - t.lastBarToggle > 350) {
+                    if (topBar.getVisibility() != View.VISIBLE) {
+                        topBar.setVisibility(View.VISIBLE);
+                        t.lastBarToggle = now;
+                    }
+                    t.lastScrollY = scrollY;
+                }
+            }
+        });
+
+        gs.setMediaSessionDelegate(new MediaSession.Delegate() {
+            @Override
+            public void onActivated(GeckoSession s, MediaSession ms) {
+                activeMs = ms;
+                mediaTitle = (t.title != null && !t.title.isEmpty()) ? t.title : "Media";
+            }
+
+            @Override
+            public void onDeactivated(GeckoSession s, MediaSession ms) {
+                if (activeMs == ms) {
+                    activeMs = null;
+                    mediaPlaying = false;
+                    stopMediaService();
+                }
+            }
+
+            @Override
+            public void onMetadata(GeckoSession s, MediaSession ms, MediaSession.Metadata meta) {
+                if (meta != null && meta.title != null && !meta.title.isEmpty()) {
+                    mediaTitle = meta.title;
+                    if (mediaSvcOn) updateMediaNotif();
+                }
+            }
+
+            @Override
+            public void onPlay(GeckoSession s, MediaSession ms) {
+                activeMs = ms;
+                mediaPlaying = true;
+                if (mediaSvcOn) updateMediaNotif();
+            }
+
+            @Override
+            public void onPause(GeckoSession s, MediaSession ms) {
+                if (activeMs == ms) {
+                    mediaPlaying = false;
+                    if (mediaSvcOn) updateMediaNotif();
+                }
+            }
+
+            @Override
+            public void onStop(GeckoSession s, MediaSession ms) {
+                if (activeMs == ms) {
+                    mediaPlaying = false;
+                    stopMediaService();
+                }
             }
         });
 
