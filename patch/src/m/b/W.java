@@ -686,6 +686,7 @@ public class W extends P {
             t.sess.setActive(true);
             t.sess.setFocused(true);
         }
+        if (!isFull) topBar.setVisibility(View.VISIBLE);
         updateHeader();
     }
 
