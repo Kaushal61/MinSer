@@ -154,26 +154,21 @@ public class W extends P {
             File cfg = new File(a.getApplicationContext().getFilesDir(), "gv_opt.yml");
             try (FileOutputStream fos = new FileOutputStream(cfg)) {
                 fos.write(("prefs:\n"
-                    + "  fission.autostart: false\n"
-                    + "  fission.webContentIsolationStrategy: 0\n"
-                    + "  dom.ipc.processCount: 1\n"
-                    + "  dom.ipc.processCount.webIsolated: 1\n"
-                    + "  dom.ipc.processPrelaunch.enabled: false\n"
-                    + "  dom.ipc.keepProcessesAlive.web: 0\n"
-                    + "  browser.tabs.unloadOnLowMemory: false\n"
-                    + "  browser.sessionhistory.max_total_viewers: 0\n"
-                    + "  browser.cache.memory.capacity: 16384\n"
-                    + "  browser.cache.memory.max_entry_size: 2048\n"
-                    + "  image.mem.surfacecache.max_size_kb: 24576\n"
-                    + "  image.mem.min_discard_timeout_ms: 15000\n"
-                    + "  media.memory_cache_max_size: 16384\n"
-                    + "  javascript.options.mem.high_water_mark: 48\n"
-                    + "  dom.min_background_timeout_value: 10000\n"
-                    + "  network.prefetch-next: false\n"
-                    + "  network.dns.disablePrefetch: true\n"
-                    + "  network.predictor.enabled: false\n"
-                    + "  toolkit.telemetry.enabled: false\n"
-                    + "  datareporting.healthreport.uploadEnabled: false\n").getBytes("UTF-8"));
+                    + "  datareporting.healthreport.uploadEnabled: false\n"
+                    + "  media.autoplay.default: 5\n"
+                    + "  media.autoplay.blocking_policy: 2\n"
+                    + "  media.autoplay.block-webaudio: true\n"
+                    + "  media.preload.default: 1\n"
+                    + "  media.preload.auto: 1\n"
+                    + "  media.cache_readahead_limit: 5\n"
+                    + "  media.cache_resume_threshold: 2\n"
+                    + "  browser.cache.disk.enable: false\n"
+                    + "  browser.cache.disk.capacity: 0\n"
+                    + "  browser.cache.disk_cache_ssl: false\n"
+                    + "  browser.cache.offline.enable: false\n"
+                    + "  media.cache_size: 4096\n"
+                    + "  dom.serviceWorkers.enabled: false\n"
+                    + "  browser.sessionstore.interval: 600000\n").getBytes("UTF-8"));
             } catch (Exception ignored) {}
             GeckoRuntimeSettings gs = new GeckoRuntimeSettings.Builder()
                 .configFilePath(cfg.getAbsolutePath())
