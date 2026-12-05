@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'm.b'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'm.b'
+        minSdk 29
+        targetSdk 29
+        versionCode 1
+        versionName '1.0'
+        resourceConfigurations += ['en']
+        ndk {
+            abiFilters 'armeabi-v7a'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    androidResources {
+        noCompress += ['ja']
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+        resources {
+            excludes += [
+                'META-INF/*.version',
+                'META-INF/CHANGES',
+                'META-INF/README*',
+                'META-INF/LICENSE*',
+                'META-INF/NOTICE*',
+                'META-INF/DEPENDENCIES',
+                'DebugProbesKt.bin',
+                'kotlin-tooling-metadata.json'
+            ]
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation "org.mozilla.geckoview:geckoview-armeabi-v7a:${project.findProperty('gvVersion') ?: '133.0.20241121140525'}"
+}
