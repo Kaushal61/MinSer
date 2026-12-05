@@ -1091,7 +1091,7 @@ public class W extends P {
     private void printCurrentPage(Tab t) {
         Toast.makeText(act, "Preparing PDF...", Toast.LENGTH_SHORT).show();
         t.sess.saveAsPdf().accept(is -> {
-            if (is == null) return null;
+            if (is == null) return;
             new Thread(() -> {
                 File pdf = new File(act.getCacheDir(), "page.pdf");
                 try (InputStream in = is; OutputStream out = new FileOutputStream(pdf)) {
@@ -1103,10 +1103,8 @@ public class W extends P {
                     ui.post(() -> Toast.makeText(act, "PDF error: " + e.getMessage(), Toast.LENGTH_SHORT).show());
                 }
             }).start();
-            return null;
         }, err -> {
             ui.post(() -> Toast.makeText(act, "PDF failed", Toast.LENGTH_SHORT).show());
-            return null;
         });
     }
 
