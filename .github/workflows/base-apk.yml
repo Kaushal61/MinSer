@@ -1,0 +1,77 @@
+name: Build m.b Base APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      gv_version:
+        description: 'Optional GeckoView version (blank = auto latest 32-bit)'
+        required: false
+        default: ''
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: Resolve latest 32-bit GeckoView version
+        run: |
+          GV_VER="${{ inputs.gv_version }}"
+          if [ -z "$GV_VER" ]; then
+            META=$(curl -fsSL https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview-armeabi-v7a/maven-metadata.xml)
+            GV_VER=$(echo "$META" | sed -n 's/.*<release>\(.*\)<\/release>.*/\1/p' | head -n 1)
+            [ -z "$GV_VER" ] && GV_VER=$(echo "$META" | sed -n 's/.*<version>\(.*\)<\/version>.*/\1/p' | tail -n 1)
+          fi
+          [ -n "$GV_VER" ] || { echo "Failed to resolve GeckoView version"; exit 1; }
+          echo "Using GeckoView: $GV_VER"
+          echo "GV_VER=$GV_VER" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        run: gradle assembleRelease -PgvVersion="$GV_VER" --no-daemon
+
+      - name: Strip omni.ja, align and sign
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          mkdir -p strip_work/omni out
+          echo "Before omni strip: $(du -h "$APK" | cut -f1)"
+          if unzip -q "$APK" assets/omni.ja -d strip_work; then
+            (cd strip_work/omni && unzip -q ../assets/omni.ja || [ $? -le 2 ])
+            if [ -f strip_work/omni/chrome.manifest ] || [ -d strip_work/omni/chrome ]; then
+              rm -rf strip_work/omni/chrome/pdfjs/content
+              rm -rf strip_work/omni/chrome/devtools
+              find strip_work/omni/hyphenation -type f ! -name '*en_US*' -delete 2>/dev/null || true
+              rm -f strip_work/assets/omni.ja
+              (cd strip_work/omni && zip -qr9 ../assets/omni.ja .)
+              (cd strip_work && zip -q0 "$GITHUB_WORKSPACE/$APK" assets/omni.ja)
+            fi
+          fi
+          BT=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          "$BT/zipalign" -p 4 -f "$APK" strip_work/aligned.apk
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > release.jks
+          else
+            keytool -genkeypair -v -keystore release.jks -alias mb -keyalg RSA -keysize 2048 -validity 10000 -storepass mb123456 -keypass mb123456 -dname "CN=mb"
+            base64 -w 0 release.jks > out/keystore_save_to_secrets.txt
+          fi
+          "$BT/apksigner" sign --ks release.jks --ks-key-alias mb --ks-pass pass:mb123456 --key-pass pass:mb123456 --out out/m.b-base.apk strip_work/aligned.apk
+          "$BT/apksigner" verify out/m.b-base.apk
+          echo "Final APK size: $(du -h out/m.b-base.apk | cut -f1)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mb-base-apk
+          path: out/
