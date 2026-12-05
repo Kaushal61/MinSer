@@ -69,6 +69,7 @@ public class W extends P {
     private static final int F_DATA = 2;
     private static final int F_CACHE = 4;
     private static final long CACHE_CAP = 50L * 1024 * 1024;
+    private static final int MAX_LIVE = 3;
     private static final int REQ_FILE = 4101;
     private static final int REQ_PERM = 4102;
     private static final int REQ_DL_PERM = 4103;
@@ -105,6 +106,8 @@ public class W extends P {
         boolean priv = true;
         boolean desktop;
         boolean canBack;
+        long used;
+        GeckoSession.SessionState state;
         GeckoSession sess;
     }
 
@@ -159,14 +162,82 @@ public class W extends P {
     }
 
     @Override
+    public void onStart() {
+        Tab t = curTab();
+        if (t != null && t.sess != null) {
+            t.sess.setActive(true);
+            t.sess.setFocused(true);
+        }
+    }
+
+    @Override
+    public void onStop() {
+        Tab t = curTab();
+        if (t != null && t.sess != null) {
+            t.sess.setFocused(false);
+            t.sess.setActive(false);
+        }
+        saveTabs();
+    }
+
+    @Override
     public void onTrimMemory(int l) {
-        if (l >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-            for (int i = 0; i < tabs.size(); i++) {
-                if (i != cur && tabs.get(i).sess != null) {
-                    tabs.get(i).sess.close();
-                    tabs.get(i).sess = null;
-                }
+        if (l == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || l >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+            evictOldestTab();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        evictOldestTab();
+    }
+
+    private void evictOldestTab() {
+        int oldIdx = -1;
+        long minUsed = Long.MAX_VALUE;
+        for (int i = 0; i < tabs.size(); i++) {
+            Tab t = tabs.get(i);
+            if (i != cur && t.sess != null && t.used < minUsed) {
+                minUsed = t.used;
+                oldIdx = i;
             }
+        }
+        if (oldIdx >= 0) {
+            Tab t = tabs.get(oldIdx);
+            t.sess.close();
+            t.sess = null;
+        }
+    }
+
+    private void enforceTabLimit() {
+        int live = 0;
+        for (Tab t : tabs) if (t.sess != null) live++;
+        while (live > MAX_LIVE) {
+            int before = live;
+            evictOldestTab();
+            live = 0;
+            for (Tab t : tabs) if (t.sess != null) live++;
+            if (live >= before) break;
+        }
+    }
+
+    private void handleProcLoss(Tab t) {
+        if (t == curTab()) {
+            if (t.sess != null) {
+                gv.releaseSession();
+                t.sess.close();
+                t.sess = null;
+            }
+            t.sess = createSession(t);
+            t.sess.open(rt);
+            gv.setSession(t.sess);
+            t.sess.setActive(true);
+            t.sess.setFocused(true);
+            if (t.state != null) t.sess.restoreState(t.state);
+            else if (!t.url.isEmpty()) t.sess.loadUri(t.url);
+        } else if (t.sess != null) {
+            t.sess.close();
+            t.sess = null;
         }
     }
 
@@ -481,8 +552,12 @@ public class W extends P {
     private void setFlags(String h, int f) {
         if (h == null || h.isEmpty()) return;
         SharedPreferences.Editor ed = sp.edit();
-        if (f == 0) ed.remove("s_" + h);
-        else ed.putInt("s_" + h, f);
+        if (f == 0) {
+            ed.remove("s_" + h);
+            ed.remove("m_" + h);
+        } else {
+            ed.putInt("s_" + h, f);
+        }
         ed.apply();
     }
 
@@ -514,10 +589,14 @@ public class W extends P {
     private void selectTab(int idx, boolean loadIfNeeded) {
         if (idx < 0 || idx >= tabs.size()) return;
         Tab old = curTab();
-        if (old != null && old.sess != null) old.sess.setActive(false);
+        if (old != null && old.sess != null) {
+            old.sess.setFocused(false);
+            old.sess.setActive(false);
+        }
         cur = idx;
-        saveTabs();
         Tab t = tabs.get(cur);
+        t.used = System.currentTimeMillis();
+        saveTabs();
         gv.releaseSession();
         if (t.sess == null && loadIfNeeded) {
             String h = hostOf(t.url);
@@ -525,11 +604,14 @@ public class W extends P {
             t.desktop = isDesktop(h);
             t.sess = createSession(t);
             t.sess.open(rt);
-            if (!t.url.isEmpty()) t.sess.loadUri(t.url);
+            if (t.state != null) t.sess.restoreState(t.state);
+            else if (!t.url.isEmpty()) t.sess.loadUri(t.url);
+            enforceTabLimit();
         }
         if (t.sess != null) {
             gv.setSession(t.sess);
             t.sess.setActive(true);
+            t.sess.setFocused(true);
         }
         updateHeader();
     }
@@ -540,15 +622,24 @@ public class W extends P {
             t.sess.close();
             t.sess = null;
         }
+        if (t.priv != priv) t.state = null;
         t.priv = priv;
         t.desktop = desk;
         t.canBack = false;
+        t.used = System.currentTimeMillis();
         t.sess = createSession(t);
         t.sess.open(rt);
         if (t == curTab()) {
             gv.setSession(t.sess);
             t.sess.setActive(true);
+            t.sess.setFocused(true);
         }
+        if (urlToLoad != null && !urlToLoad.isEmpty()) {
+            t.state = null;
+            t.sess.loadUri(urlToLoad);
+        }
+        enforceTabLimit();
+    }
         if (urlToLoad != null && !urlToLoad.isEmpty()) t.sess.loadUri(urlToLoad);
     }
 
