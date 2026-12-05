@@ -1359,6 +1359,7 @@ public class W extends P {
         boolean desk = (t != null && t.desktop);
         String[] items = new String[] {
             "Desktop site: " + (desk ? "ON" : "OFF"),
+            "Background play: " + (bgPlay ? "ON" : "OFF"),
             "Downloads",
             "Find in page",
             "Translate",
@@ -1373,25 +1374,34 @@ public class W extends P {
                 applyDesktop(t, nd);
                 if (t.sess != null && !t.url.isEmpty()) t.sess.reload();
             } else if (w == 1) {
-                showDownloadsDialog();
+                bgPlay = !bgPlay;
+                sp.edit().putBoolean("bg_play", bgPlay).apply();
+                for (Tab tb : tabs) {
+                    if (tb.sess != null) tb.sess.getSettings().setSuspendMediaWhenInactive(!bgPlay);
+                }
+                if (!bgPlay) stopMediaService();
+                Toast.makeText(act, "Background play: " + (bgPlay ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
             } else if (w == 2) {
+                showDownloadsDialog();
+            } else if (w == 3) {
+                topBar.setVisibility(View.VISIBLE);
                 findBar.setVisibility(View.VISIBLE);
                 findBox.requestFocus();
                 showKb(findBox);
-            } else if (w == 3 && t != null && isWeb(t.url) && t.sess != null) {
+            } else if (w == 4 && t != null && isWeb(t.url) && t.sess != null) {
                 try {
                     t.sess.loadUri("https://translate.google.com/translate?sl=auto&tl=en&u="
                         + URLEncoder.encode(t.url, "UTF-8"));
                 } catch (Exception ignored) {}
-            } else if (w == 4 && t != null && !t.url.isEmpty()) {
+            } else if (w == 5 && t != null && !t.url.isEmpty()) {
                 Intent sh = new Intent(Intent.ACTION_SEND);
                 sh.setType("text/plain");
                 sh.putExtra(Intent.EXTRA_SUBJECT, t.title);
                 sh.putExtra(Intent.EXTRA_TEXT, t.url);
                 act.startActivity(Intent.createChooser(sh, "Share"));
-            } else if (w == 5 && t != null && t.sess != null) {
+            } else if (w == 6 && t != null && t.sess != null) {
                 printCurrentPage(t);
-            } else if (w == 6 && act instanceof A) {
+            } else if (w == 7 && act instanceof A) {
                 ((A) act).pickPatch();
             }
         }).show();
