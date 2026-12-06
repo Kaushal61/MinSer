@@ -1584,6 +1584,10 @@ public class W extends P {
 
     private void startMediaService() {
         if (act == null) return;
+        if (mediaSvcOn && svc != null) {
+            updateMediaNotif();
+            return;
+        }
         mediaSvcOn = true;
         Intent si = new Intent(act, S.class).setAction(ACT_SVC_MEDIA);
         act.startForegroundService(si);
@@ -1591,6 +1595,7 @@ public class W extends P {
 
     private void stopMediaService() {
         mediaSvcOn = false;
+        releaseWake();
         Service s = svc;
         if (s == null) return;
         NotificationManager nm = (NotificationManager) s.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -1609,6 +1614,81 @@ public class W extends P {
         if (nm != null) nm.notify(102, buildMediaNotif(s));
     }
 
+    private void acquireWake(Context c) {
+        try {
+            if (wakeLock == null) {
+                PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "m.b:media");
+                    wakeLock.setReferenceCounted(false);
+                }
+            }
+            if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire(4L * 60 * 60 * 1000);
+        } catch (Exception ignored) {}
+    }
+
+    private void releaseWake() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (Exception ignored) {}
+    }
+
+    private void sweepProfileDisk(Context c) {
+        if (!anyCacheEnabled()) deleteChildren(c.getCacheDir());
+        File moz = new File(c.getFilesDir(), "mozilla");
+        if (!moz.exists()) return;
+        deleteTree(new File(moz, "Crash Reports"));
+        deleteTree(new File(moz, "Pending Pings"));
+        List<File> dirs = new ArrayList<>();
+        dirs.add(moz);
+        File[] subs = moz.listFiles();
+        if (subs != null) for (File f : subs) if (f.isDirectory()) dirs.add(f);
+        String[] junk = new String[] {
+            "safebrowsing", "cache2", "shader-cache", "startupCache",
+            "datareporting", "saved-telemetry-pings", "thumbnails",
+            "crashes", "minidumps", "jumpListCache", "weave",
+            "favicons.sqlite", "favicons.sqlite-wal", "favicons.sqlite-shm"
+        };
+        for (File p : dirs) {
+            for (String j : junk) deleteTree(new File(p, j));
+            File st = new File(p, "storage");
+            deleteTree(new File(st, "temporary"));
+            File def = new File(st, "default");
+            File[] sites = def.listFiles();
+            if (sites != null) {
+                for (File sf : sites) {
+                    String h = hostFromStorageDir(sf.getName());
+                    if (!h.isEmpty() && (getFlags(h) & F_DATA) == 0) deleteTree(sf);
+                }
+            }
+        }
+    }
+
+    private String hostFromStorageDir(String name) {
+        int idx = name.indexOf("+++");
+        if (idx <= 0) return "";
+        String sc = name.substring(0, idx);
+        if (!sc.equals("http") && !sc.equals("https")) return "";
+        String r = name.substring(idx + 3);
+        int cut = r.indexOf('^');
+        if (cut >= 0) r = r.substring(0, cut);
+        cut = r.indexOf('+');
+        if (cut >= 0) r = r.substring(0, cut);
+        r = r.toLowerCase(Locale.US);
+        if (r.startsWith("www.")) r = r.substring(4);
+        else if (r.startsWith("m.")) r = r.substring(2);
+        return r;
+    }
+
+    private void deleteTree(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] list = f.listFiles();
+            if (list != null) for (File x : list) deleteTree(x);
+        }
+        f.delete();
+    }
+
     @Override
     public int onServiceStart(Service s, Intent i, int f, int id) {
         svc = s;
@@ -1620,6 +1700,7 @@ public class W extends P {
         String a = (i != null) ? i.getAction() : ACT_SVC_DL;
         if (ACT_SVC_MEDIA.equals(a)) {
             mediaSvcOn = true;
+            acquireWake(s);
             s.startForeground(102, buildMediaNotif(s));
             return Service.START_NOT_STICKY;
         }
@@ -1635,6 +1716,7 @@ public class W extends P {
     public void onServiceDestroy(Service s) {
         if (svc == s) svc = null;
         mediaSvcOn = false;
+        releaseWake();
     }
 
     @Override
@@ -1654,12 +1736,18 @@ public class W extends P {
             ui.post(() -> {
                 MediaSession ms = activeMs;
                 if (ms != null) {
-                    if (mediaPlaying) ms.pause();
-                    else ms.play();
+                    if (mediaPlaying) {
+                        userPaused = true;
+                        ms.pause();
+                    } else {
+                        userPaused = false;
+                        ms.play();
+                    }
                 }
             });
         } else if (ACT_M_STOP.equals(a)) {
             ui.post(() -> {
+                userPaused = true;
                 MediaSession ms = activeMs;
                 if (ms != null) ms.stop();
                 mediaPlaying = false;
