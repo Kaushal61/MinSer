@@ -281,7 +281,7 @@ public class W extends P {
         long minUsed = Long.MAX_VALUE;
         for (int i = 0; i < tabs.size(); i++) {
             Tab t = tabs.get(i);
-            if (i != cur && t.sess != null && t.used < minUsed) {
+            if (i != cur && !t.pinned && t.sess != null && t.used < minUsed) {
                 minUsed = t.used;
                 oldIdx = i;
             }
@@ -658,6 +658,18 @@ public class W extends P {
         ed.apply();
     }
 
+    private boolean isShieldOff(String h) {
+        return h != null && !h.isEmpty() && sp.getBoolean("ns_" + h, false);
+    }
+
+    private void setShieldOff(String h, boolean off) {
+        if (h == null || h.isEmpty()) return;
+        SharedPreferences.Editor ed = sp.edit();
+        if (off) ed.putBoolean("ns_" + h, true);
+        else ed.remove("ns_" + h);
+        ed.apply();
+    }
+
     private void openNewTab(String url, boolean switchTo) {
         Tab t = new Tab();
         t.url = url == null ? "" : url;
@@ -776,7 +788,7 @@ public class W extends P {
         if (!anyCacheEnabled()) {
             sc.clearData(StorageController.ClearFlags.ALL_CACHES);
             deleteChildren(act.getCacheDir());
-        } else if (dirSize(act.getCacheDir()) > CACHE_CAP) {
+        } else if (getRealCacheSize(act) > CACHE_CAP) {
             sc.clearData(StorageController.ClearFlags.ALL_CACHES);
             deleteChildren(act.getCacheDir());
         }
@@ -785,8 +797,8 @@ public class W extends P {
     private GeckoSession createSession(final Tab t) {
         GeckoSessionSettings s = new GeckoSessionSettings.Builder()
             .usePrivateMode(t.priv)
-            .useTrackingProtection(false)
-            .suspendMediaWhenInactive(!bgPlay)
+            .useTrackingProtection(!isShieldOff(hostOf(t.url)))
+            .suspendMediaWhenInactive(true)
             .userAgentMode(t.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             .viewportMode(t.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
             .build();
