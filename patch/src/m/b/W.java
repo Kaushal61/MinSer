@@ -211,6 +211,17 @@ public class W extends P {
                 .build();
             rt = GeckoRuntime.create(a.getApplicationContext(), gs);
             exec = new GeckoWebExecutor(rt);
+            StorageController sc = rt.getStorageController();
+            for (Map.Entry<String, ?> e : sp.getAll().entrySet()) {
+                if (e.getKey().startsWith("s_") && (e.getValue() instanceof Integer)) {
+                    int f = (Integer) e.getValue();
+                    long cf = 0;
+                    if ((f & F_LOGIN) == 0) cf |= StorageController.ClearFlags.COOKIES | StorageController.ClearFlags.AUTH_SESSIONS;
+                    if ((f & F_DATA) == 0) cf |= StorageController.ClearFlags.DOM_STORAGES;
+                    if ((f & F_CACHE) == 0) cf |= StorageController.ClearFlags.ALL_CACHES;
+                    if (cf != 0) sc.clearDataFromHost(e.getKey().substring(2), cf);
+                }
+            }
         }
         buildUi();
         applySysUi();
@@ -385,7 +396,7 @@ public class W extends P {
             t.sess.goBack();
             return true;
         }
-        return false;
+        return true;
     }
 
     private int dp(int v) {
