@@ -78,35 +78,20 @@ public class W extends P {
     private static final int REQ_PERM = 4102;
     private static final int REQ_DL_PERM = 4103;
     private static final String ACT_SVC_DL = "m.b.SVC_DL";
-    private static final String ACT_SVC_MEDIA = "m.b.SVC_MEDIA";
     private static final String ACT_DL_CANCEL = "m.b.DL_CANCEL";
-    private static final String ACT_M_TOGGLE = "m.b.M_TOGGLE";
-    private static final String ACT_M_STOP = "m.b.M_STOP";
 
     private static GeckoRuntime rt;
     private static final ConcurrentLinkedQueue<DlTask> dlQ = new ConcurrentLinkedQueue<>();
     private static volatile boolean dlBusy;
     private static GeckoWebExecutor exec;
-    private static volatile Service svc;
     private static volatile boolean dlCancel;
     private static volatile InputStream activeDlIn;
-    private static volatile MediaSession activeMs;
-    private static volatile boolean mediaPlaying;
-    private static volatile boolean mediaSvcOn;
-    private static volatile String mediaTitle = "Media";
-    private static PowerManager.WakeLock wakeLock;
-    private static volatile boolean userPaused;
-    private static volatile boolean appInBg;
-    private static volatile long bgAt;
-    private static volatile int bgRetries;
-
     private Activity act;
     private SharedPreferences sp;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<Tab> tabs = new ArrayList<>();
     private int cur = -1;
     private boolean isFull;
-    private boolean bgPlay;
     private float dens;
 
     private LinearLayout topBar;
