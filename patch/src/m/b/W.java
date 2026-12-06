@@ -1357,7 +1357,7 @@ public class W extends P {
         String[] labels = new String[] {
             "Logins (Cookies & 2FA)",
             "Site Data (Local / Offline)",
-            "Cache (50MB auto-cap)"
+            "Cache (150MB auto-cap)"
         };
         new AlertDialog.Builder(act)
             .setTitle(h)
@@ -1366,14 +1366,18 @@ public class W extends P {
                 int nf = (ch[0] ? F_LOGIN : 0) | (ch[1] ? F_DATA : 0) | (ch[2] ? F_CACHE : 0);
                 setFlags(h, nf);
                 boolean wantPriv = (nf == 0);
-                if (rt != null) {
-                    long cf = 0;
-                    if (!ch[0] && (curF & F_LOGIN) != 0) cf |= StorageController.ClearFlags.COOKIES | StorageController.ClearFlags.AUTH_SESSIONS;
-                    if (!ch[1] && (curF & F_DATA) != 0) cf |= StorageController.ClearFlags.DOM_STORAGES;
-                    if (!ch[2] && (curF & F_CACHE) != 0) cf |= StorageController.ClearFlags.ALL_CACHES;
-                    if (cf != 0) rt.getStorageController().clearDataFromHost(h, cf);
-                }
                 if (t.priv != wantPriv) recreateSession(t, wantPriv, t.desktop, t.url);
+                if (rt != null && curF != 0) {
+                    long cf = 0;
+                    if (!ch[0]) cf |= StorageController.ClearFlags.COOKIES | StorageController.ClearFlags.AUTH_SESSIONS;
+                    if (!ch[1]) cf |= StorageController.ClearFlags.DOM_STORAGES;
+                    if (!ch[2]) cf |= StorageController.ClearFlags.ALL_CACHES;
+                    if (cf != 0) rt.getStorageController().clearDataFromHost(h, cf);
+                    if (!anyCacheEnabled()) {
+                        rt.getStorageController().clearData(StorageController.ClearFlags.ALL_CACHES);
+                        deleteChildren(act.getCacheDir());
+                    }
+                }
                 updateHeader();
             })
             .setNegativeButton("Cancel", null)
@@ -1654,13 +1658,14 @@ public class W extends P {
         File[] subs = moz.listFiles();
         if (subs != null) for (File f : subs) if (f.isDirectory()) dirs.add(f);
         String[] junk = new String[] {
-            "safebrowsing", "cache2", "shader-cache", "startupCache",
+            "safebrowsing", "shader-cache", "startupCache",
             "datareporting", "saved-telemetry-pings", "thumbnails",
             "crashes", "minidumps", "jumpListCache", "weave",
             "favicons.sqlite", "favicons.sqlite-wal", "favicons.sqlite-shm"
         };
         for (File p : dirs) {
             for (String j : junk) deleteTree(new File(p, j));
+            if (!anyCacheEnabled()) deleteTree(new File(p, "cache2"));
             File st = new File(p, "storage");
             deleteTree(new File(st, "temporary"));
             File def = new File(st, "default");
