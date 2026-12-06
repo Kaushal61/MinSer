@@ -158,23 +158,44 @@ public class W extends P {
         dens = a.getResources().getDisplayMetrics().density;
         bgPlay = sp.getBoolean("bg_play", false);
         if (rt == null) {
+            sweepProfileDisk(a.getApplicationContext());
             File cfg = new File(a.getApplicationContext().getFilesDir(), "gv_opt.yml");
             try (FileOutputStream fos = new FileOutputStream(cfg)) {
                 fos.write(("prefs:\n"
+                    + "  fission.autostart: false\n"
+                    + "  fission.webContentIsolationStrategy: 0\n"
+                    + "  dom.ipc.processCount: 1\n"
+                    + "  dom.ipc.processCount.webIsolated: 1\n"
+                    + "  dom.ipc.processPrelaunch.enabled: false\n"
+                    + "  dom.ipc.keepProcessesAlive.web: 0\n"
+                    + "  browser.tabs.unloadOnLowMemory: false\n"
+                    + "  browser.sessionhistory.max_total_viewers: 0\n"
+                    + "  browser.cache.memory.capacity: 16384\n"
+                    + "  browser.cache.memory.max_entry_size: 2048\n"
+                    + "  image.mem.surfacecache.max_size_kb: 24576\n"
+                    + "  image.mem.min_discard_timeout_ms: 15000\n"
+                    + "  media.memory_cache_max_size: 16384\n"
+                    + "  javascript.options.mem.high_water_mark: 48\n"
+                    + "  dom.min_background_timeout_value: 10000\n"
+                    + "  network.prefetch-next: false\n"
+                    + "  network.dns.disablePrefetch: true\n"
+                    + "  network.predictor.enabled: false\n"
+                    + "  toolkit.telemetry.enabled: false\n"
                     + "  datareporting.healthreport.uploadEnabled: false\n"
-                    + "  media.autoplay.default: 5\n"
-                    + "  media.autoplay.blocking_policy: 2\n"
-                    + "  media.autoplay.block-webaudio: true\n"
-                    + "  media.preload.default: 1\n"
-                    + "  media.preload.auto: 1\n"
-                    + "  media.cache_readahead_limit: 5\n"
-                    + "  media.cache_resume_threshold: 2\n"
+                    + "  media.block-autoplay-until-in-foreground: false\n"
                     + "  browser.cache.disk.enable: false\n"
                     + "  browser.cache.disk.capacity: 0\n"
                     + "  browser.cache.disk_cache_ssl: false\n"
                     + "  browser.cache.offline.enable: false\n"
-                    + "  media.cache_size: 4096\n"
+                    + "  media.cache_size: 0\n"
                     + "  dom.serviceWorkers.enabled: false\n"
+                    + "  places.history.enabled: false\n"
+                    + "  browser.formfill.enable: false\n"
+                    + "  browser.safebrowsing.malware.enabled: false\n"
+                    + "  browser.safebrowsing.phishing.enabled: false\n"
+                    + "  browser.safebrowsing.downloads.enabled: false\n"
+                    + "  browser.safebrowsing.blockedURIs.enabled: false\n"
+                    + "  gfx.webrender.program-binary-disk: false\n"
                     + "  browser.sessionstore.interval: 600000\n").getBytes("UTF-8"));
             } catch (Exception ignored) {}
             GeckoRuntimeSettings gs = new GeckoRuntimeSettings.Builder()
@@ -213,9 +234,11 @@ public class W extends P {
         if (f && isFull) applySysUi();
     }
 
-    @Override
+   @Override
     public void onStart() {
-        if (mediaSvcOn) stopMediaService();
+        appInBg = false;
+        bgRetries = 0;
+        if (mediaSvcOn && !mediaPlaying) stopMediaService();
         Tab t = curTab();
         if (t != null && t.sess != null) {
             t.sess.setActive(true);
@@ -225,9 +248,13 @@ public class W extends P {
 
     @Override
     public void onStop() {
+        appInBg = true;
+        bgAt = System.currentTimeMillis();
+        bgRetries = 0;
         Tab t = curTab();
         if (t != null && t.sess != null) {
             if (bgPlay && (mediaPlaying || activeMs != null)) {
+                t.sess.setActive(true);
                 startMediaService();
             } else {
                 t.sess.setFocused(false);
@@ -239,10 +266,22 @@ public class W extends P {
 
     @Override
     public void onUserLeaveHint() {
-        if (isFull && act != null && act.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-            try {
-                act.enterPictureInPictureMode(new PictureInPictureParams.Builder().build());
-            } catch (Exception ignored) {}
+        if (isFull || (mediaPlaying && !bgPlay)) enterPip();
+    }
+
+    private void enterPip() {
+        if (act == null) return;
+        if (!act.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            Toast.makeText(act, "PiP not supported", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            PictureInPictureParams p = new PictureInPictureParams.Builder()
+                .setAspectRatio(new Rational(16, 9))
+                .build();
+            act.enterPictureInPictureMode(p);
+        } catch (Exception e) {
+            Toast.makeText(act, "PiP error: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -253,9 +292,12 @@ public class W extends P {
             topBar.setVisibility(View.GONE);
             findBar.setVisibility(View.GONE);
             progBar.setVisibility(View.GONE);
+            Tab t = curTab();
+            if (t != null && t.sess != null) t.sess.setActive(true);
         } else if (!isFull) {
             topBar.setVisibility(View.VISIBLE);
         }
+    }
     }
 
     @Override
@@ -943,6 +985,7 @@ public class W extends P {
                 if (activeMs == ms) {
                     activeMs = null;
                     mediaPlaying = false;
+                    userPaused = false;
                     stopMediaService();
                 }
             }
@@ -959,12 +1002,21 @@ public class W extends P {
             public void onPlay(GeckoSession s, MediaSession ms) {
                 activeMs = ms;
                 mediaPlaying = true;
-                if (mediaSvcOn) updateMediaNotif();
+                userPaused = false;
+                if (bgPlay) startMediaService();
+                else if (mediaSvcOn) updateMediaNotif();
             }
 
             @Override
             public void onPause(GeckoSession s, MediaSession ms) {
                 if (activeMs == ms) {
+                    if (bgPlay && appInBg && !userPaused && bgRetries < 3 && (System.currentTimeMillis() - bgAt < 5000)) {
+                        bgRetries++;
+                        ui.postDelayed(() -> {
+                            if (bgPlay && appInBg && !userPaused && activeMs != null) activeMs.play();
+                        }, 300);
+                        return;
+                    }
                     mediaPlaying = false;
                     if (mediaSvcOn) updateMediaNotif();
                 }
@@ -974,6 +1026,7 @@ public class W extends P {
             public void onStop(GeckoSession s, MediaSession ms) {
                 if (activeMs == ms) {
                     mediaPlaying = false;
+                    userPaused = false;
                     stopMediaService();
                 }
             }
@@ -1199,7 +1252,8 @@ public class W extends P {
             @Override
             public GeckoResult<Integer> onContentPermissionRequest(GeckoSession s, ContentPermission perm) {
                 int p = perm.permission;
-                if (p == PERMISSION_MEDIA_KEY_SYSTEM_ACCESS || p == PERMISSION_STORAGE_ACCESS) {
+                if (p == PERMISSION_AUTOPLAY_AUDIBLE || p == PERMISSION_AUTOPLAY_INAUDIBLE
+                    || p == PERMISSION_MEDIA_KEY_SYSTEM_ACCESS || p == PERMISSION_STORAGE_ACCESS) {
                     return GeckoResult.fromValue(ContentPermission.VALUE_ALLOW);
                 }
                 if (p == PERMISSION_PERSISTENT_STORAGE) {
@@ -1364,6 +1418,7 @@ public class W extends P {
         String[] items = new String[] {
             "Desktop site: " + (desk ? "ON" : "OFF"),
             "Background play: " + (bgPlay ? "ON" : "OFF"),
+            "PiP mini-player",
             "Downloads",
             "Find in page",
             "Translate",
@@ -1383,31 +1438,36 @@ public class W extends P {
                 for (Tab tb : tabs) {
                     if (tb.sess != null) tb.sess.getSettings().setSuspendMediaWhenInactive(!bgPlay);
                 }
-                if (!bgPlay) stopMediaService();
+                if (bgPlay && (mediaPlaying || activeMs != null)) startMediaService();
+                else if (!bgPlay) stopMediaService();
                 Toast.makeText(act, "Background play: " + (bgPlay ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
             } else if (w == 2) {
-                showDownloadsDialog();
+                enterPip();
             } else if (w == 3) {
+                showDownloadsDialog();
+            } else if (w == 4) {
                 topBar.setVisibility(View.VISIBLE);
                 findBar.setVisibility(View.VISIBLE);
                 findBox.requestFocus();
                 showKb(findBox);
-            } else if (w == 4 && t != null && isWeb(t.url) && t.sess != null) {
+            } else if (w == 5 && t != null && isWeb(t.url) && t.sess != null) {
                 try {
                     t.sess.loadUri("https://translate.google.com/translate?sl=auto&tl=en&u="
                         + URLEncoder.encode(t.url, "UTF-8"));
                 } catch (Exception ignored) {}
-            } else if (w == 5 && t != null && !t.url.isEmpty()) {
+            } else if (w == 6 && t != null && !t.url.isEmpty()) {
                 Intent sh = new Intent(Intent.ACTION_SEND);
                 sh.setType("text/plain");
                 sh.putExtra(Intent.EXTRA_SUBJECT, t.title);
                 sh.putExtra(Intent.EXTRA_TEXT, t.url);
                 act.startActivity(Intent.createChooser(sh, "Share"));
-            } else if (w == 6 && t != null && t.sess != null) {
+            } else if (w == 7 && t != null && t.sess != null) {
                 printCurrentPage(t);
-            } else if (w == 7 && act instanceof A) {
+            } else if (w == 8 && act instanceof A) {
                 ((A) act).pickPatch();
             }
+        }).show();
+    }
         }).show();
     }
 
