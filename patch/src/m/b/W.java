@@ -814,6 +814,7 @@ public class W extends P {
                 String h = hostOf(url);
                 boolean wantDesk = isDesktop(h);
                 if (t.desktop != wantDesk) applyDesktop(t, wantDesk);
+                if (t.sess != null) t.sess.getSettings().setUseTrackingProtection(!isShieldOff(h));
                 saveTabs();
                 if (t == curTab()) updateHeader();
             }
@@ -949,65 +950,6 @@ public class W extends P {
                         t.lastBarToggle = now;
                     }
                     t.lastScrollY = scrollY;
-                }
-            }
-        });
-
-        gs.setMediaSessionDelegate(new MediaSession.Delegate() {
-            @Override
-            public void onActivated(GeckoSession s, MediaSession ms) {
-                activeMs = ms;
-                mediaTitle = (t.title != null && !t.title.isEmpty()) ? t.title : "Media";
-            }
-
-            @Override
-            public void onDeactivated(GeckoSession s, MediaSession ms) {
-                if (activeMs == ms) {
-                    activeMs = null;
-                    mediaPlaying = false;
-                    userPaused = false;
-                    stopMediaService();
-                }
-            }
-
-            @Override
-            public void onMetadata(GeckoSession s, MediaSession ms, MediaSession.Metadata meta) {
-                if (meta != null && meta.title != null && !meta.title.isEmpty()) {
-                    mediaTitle = meta.title;
-                    if (mediaSvcOn) updateMediaNotif();
-                }
-            }
-
-            @Override
-            public void onPlay(GeckoSession s, MediaSession ms) {
-                activeMs = ms;
-                mediaPlaying = true;
-                userPaused = false;
-                if (bgPlay) startMediaService();
-                else if (mediaSvcOn) updateMediaNotif();
-            }
-
-            @Override
-            public void onPause(GeckoSession s, MediaSession ms) {
-                if (activeMs == ms) {
-                    if (bgPlay && appInBg && !userPaused && bgRetries < 3 && (System.currentTimeMillis() - bgAt < 5000)) {
-                        bgRetries++;
-                        ui.postDelayed(() -> {
-                            if (bgPlay && appInBg && !userPaused && activeMs != null) activeMs.play();
-                        }, 300);
-                        return;
-                    }
-                    mediaPlaying = false;
-                    if (mediaSvcOn) updateMediaNotif();
-                }
-            }
-
-            @Override
-            public void onStop(GeckoSession s, MediaSession ms) {
-                if (activeMs == ms) {
-                    mediaPlaying = false;
-                    userPaused = false;
-                    stopMediaService();
                 }
             }
         });
