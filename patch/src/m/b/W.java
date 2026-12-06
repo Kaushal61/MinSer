@@ -26,6 +26,8 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
+import android.util.Rational;
 import android.print.PageRange;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
@@ -97,6 +99,11 @@ public class W extends P {
     private static volatile boolean mediaPlaying;
     private static volatile boolean mediaSvcOn;
     private static volatile String mediaTitle = "Media";
+    private static PowerManager.WakeLock wakeLock;
+    private static volatile boolean userPaused;
+    private static volatile boolean appInBg;
+    private static volatile long bgAt;
+    private static volatile int bgRetries;
 
     private Activity act;
     private SharedPreferences sp;
