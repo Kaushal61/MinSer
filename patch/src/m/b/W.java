@@ -114,6 +114,7 @@ public class W extends P {
         boolean priv = true;
         boolean desktop;
         boolean canBack;
+        boolean pinned;
         long used;
         int lastScrollY;
         long lastBarToggle;
@@ -136,7 +137,6 @@ public class W extends P {
         act = a;
         sp = a.getApplicationContext().getSharedPreferences("mb_w", 0);
         dens = a.getResources().getDisplayMetrics().density;
-        bgPlay = sp.getBoolean("bg_play", false);
         if (rt == null) {
             sweepProfileDisk(a.getApplicationContext());
             File cfg = new File(a.getApplicationContext().getFilesDir(), "gv_opt.yml");
@@ -165,7 +165,7 @@ public class W extends P {
                     + "  media.block-autoplay-until-in-foreground: false\n"
                     + "  browser.cache.disk.enable: true\n"
                     + "  browser.cache.disk.smart_size.enabled: false\n"
-                    + "  browser.cache.disk.capacity: 153600\n"
+                    + "  browser.cache.disk.capacity: 102400\n"
                     + "  browser.cache.disk.max_entry_size: 51200\n"
                     + "  browser.cache.disk_cache_ssl: true\n"
                     + "  browser.cache.offline.enable: true\n"
@@ -178,10 +178,32 @@ public class W extends P {
                     + "  browser.safebrowsing.downloads.enabled: false\n"
                     + "  browser.safebrowsing.blockedURIs.enabled: false\n"
                     + "  gfx.webrender.program-binary-disk: false\n"
-                    + "  browser.sessionstore.interval: 600000\n").getBytes("UTF-8"));
+                    + "  browser.sessionstore.interval: 600000\n"
+                    + "  accessibility.force_disabled: 1\n"
+                    + "  javascript.options.mem.gc_high_frequency_heap_growth_max: 150\n"
+                    + "  javascript.options.mem.gc_high_frequency_heap_growth_min: 120\n"
+                    + "  media.suspend-bkgnd-video.enabled: true\n"
+                    + "  media.suspend-bkgnd-video.delay-ms: 1000\n"
+                    + "  browser.sessionhistory.max_entries: 15\n"
+                    + "  network.dnsCacheEntries: 400\n"
+                    + "  network.dnsCacheExpiration: 300\n"
+                    + "  dom.timeout.enable_budget_throttling: true\n"
+                    + "  gfx.downloadable_fonts.enabled: false\n"
+                    + "  network.http.speculative-parallel-limit: 0\n"
+                    + "  media.preload.default: 1\n"
+                    + "  media.preload.auto: 1\n"
+                    + "  beacon.enabled: false\n"
+                    + "  browser.send_pings: false\n"
+                    + "  network.http.accept-encoding.secure: \"gzip, deflate, br, zstd\"\n").getBytes("UTF-8"));
             } catch (Exception ignored) {}
+            ContentBlocking.Settings cb = new ContentBlocking.Settings.Builder()
+                .antiTracking(ContentBlocking.AntiTracking.DEFAULT)
+                .safeBrowsing(ContentBlocking.SafeBrowsing.NONE)
+                .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS)
+                .build();
             GeckoRuntimeSettings gs = new GeckoRuntimeSettings.Builder()
                 .configFilePath(cfg.getAbsolutePath())
+                .contentBlocking(cb)
                 .consoleOutput(false)
                 .aboutConfigEnabled(false)
                 .remoteDebuggingEnabled(false)
@@ -229,9 +251,6 @@ public class W extends P {
 
    @Override
     public void onStart() {
-        appInBg = false;
-        bgRetries = 0;
-        if (mediaSvcOn && !mediaPlaying) stopMediaService();
         Tab t = curTab();
         if (t != null && t.sess != null) {
             t.sess.setActive(true);
@@ -241,55 +260,12 @@ public class W extends P {
 
     @Override
     public void onStop() {
-        appInBg = true;
-        bgAt = System.currentTimeMillis();
-        bgRetries = 0;
         Tab t = curTab();
         if (t != null && t.sess != null) {
-            if (bgPlay && (mediaPlaying || activeMs != null)) {
-                t.sess.setActive(true);
-                startMediaService();
-            } else {
-                t.sess.setFocused(false);
-                t.sess.setActive(false);
-            }
+            t.sess.setFocused(false);
+            t.sess.setActive(false);
         }
         saveTabs();
-    }
-
-    @Override
-    public void onUserLeaveHint() {
-        if (isFull || (mediaPlaying && !bgPlay)) enterPip();
-    }
-
-    private void enterPip() {
-        if (act == null) return;
-        if (!act.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-            Toast.makeText(act, "PiP not supported", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        try {
-            PictureInPictureParams p = new PictureInPictureParams.Builder()
-                .setAspectRatio(new Rational(16, 9))
-                .build();
-            act.enterPictureInPictureMode(p);
-        } catch (Exception e) {
-            Toast.makeText(act, "PiP error: " + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
-    }
-
-    @Override
-    public void onPipChanged(boolean pip, Configuration c) {
-        if (topBar == null) return;
-        if (pip) {
-            topBar.setVisibility(View.GONE);
-            findBar.setVisibility(View.GONE);
-            progBar.setVisibility(View.GONE);
-            Tab t = curTab();
-            if (t != null && t.sess != null) t.sess.setActive(true);
-        } else if (!isFull) {
-            topBar.setVisibility(View.VISIBLE);
-        }
     }
 
     @Override
