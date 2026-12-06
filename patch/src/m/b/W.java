@@ -1467,8 +1467,6 @@ public class W extends P {
             }
         }).show();
     }
-        }).show();
-    }
 
     private void doFind(boolean back) {
         Tab t = curTab();
