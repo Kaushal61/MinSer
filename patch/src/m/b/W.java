@@ -298,7 +298,6 @@ public class W extends P {
             topBar.setVisibility(View.VISIBLE);
         }
     }
-    }
 
     @Override
     public void onTrimMemory(int l) {
