@@ -77,7 +77,7 @@ public class W extends P {
     private static final int F_LOGIN = 1;
     private static final int F_DATA = 2;
     private static final int F_CACHE = 4;
-    private static final long CACHE_CAP = 50L * 1024 * 1024;
+    private static final long CACHE_CAP = 150L * 1024 * 1024;
     private static final int MAX_LIVE = 4;
     private static final int REQ_FILE = 4101;
     private static final int REQ_PERM = 4102;
@@ -183,12 +183,14 @@ public class W extends P {
                     + "  toolkit.telemetry.enabled: false\n"
                     + "  datareporting.healthreport.uploadEnabled: false\n"
                     + "  media.block-autoplay-until-in-foreground: false\n"
-                    + "  browser.cache.disk.enable: false\n"
-                    + "  browser.cache.disk.capacity: 0\n"
-                    + "  browser.cache.disk_cache_ssl: false\n"
-                    + "  browser.cache.offline.enable: false\n"
-                    + "  media.cache_size: 0\n"
-                    + "  dom.serviceWorkers.enabled: false\n"
+                    + "  browser.cache.disk.enable: true\n"
+                    + "  browser.cache.disk.smart_size.enabled: false\n"
+                    + "  browser.cache.disk.capacity: 153600\n"
+                    + "  browser.cache.disk.max_entry_size: 51200\n"
+                    + "  browser.cache.disk_cache_ssl: true\n"
+                    + "  browser.cache.offline.enable: true\n"
+                    + "  media.cache_size: 32768\n"
+                    + "  dom.serviceWorkers.enabled: true\n"
                     + "  places.history.enabled: false\n"
                     + "  browser.formfill.enable: false\n"
                     + "  browser.safebrowsing.malware.enabled: false\n"
