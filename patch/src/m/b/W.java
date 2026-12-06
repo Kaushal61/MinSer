@@ -1647,24 +1647,19 @@ public class W extends P {
         }
     }
     
-    private Notification buildMediaNotif(Context c) {
-        PendingIntent togPi = PendingIntent.getBroadcast(
-            c, 2, new Intent(c, B.class).setAction(ACT_M_TOGGLE),
+    private Notification buildNotif(Context c, String title, String text) {
+        PendingIntent cancelPi = PendingIntent.getBroadcast(
+            c, 1, new Intent(c, B.class).setAction(ACT_DL_CANCEL),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent stopPi = PendingIntent.getBroadcast(
-            c, 3, new Intent(c, B.class).setAction(ACT_M_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(c, "mb_media")
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(mediaTitle)
-            .setContentText(mediaPlaying ? "Playing in background" : "Paused")
+        return new Notification.Builder(c, "mb_dl")
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(title)
+            .setContentText(text)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
-            .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, mediaPlaying ? "Pause" : "Play", togPi).build())
-            .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Stop", stopPi).build())
+            .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Cancel", cancelPi).build())
             .build();
     }
-
     private void runDownloads(Service s) {
         NotificationManager nm = (NotificationManager) s.getSystemService(Context.NOTIFICATION_SERVICE);
         try {
