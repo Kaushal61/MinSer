@@ -188,7 +188,7 @@ public class W extends P {
                     + "  network.dnsCacheEntries: 400\n"
                     + "  network.dnsCacheExpiration: 300\n"
                     + "  dom.timeout.enable_budget_throttling: true\n"
-                    + "  gfx.downloadable_fonts.enabled: false\n"
+                    + "  gfx.downloadable_fonts.enabled: true\n"
                     + "  network.http.speculative-parallel-limit: 0\n"
                     + "  media.preload.default: 1\n"
                     + "  media.preload.auto: 1\n"
