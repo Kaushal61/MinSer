@@ -1259,15 +1259,18 @@ public class W extends P {
             return;
         }
         int curF = sp.getInt("s_" + h, 0);
+        boolean curShield = !isShieldOff(h);
         boolean[] ch = new boolean[] {
             (curF & F_LOGIN) != 0,
             (curF & F_DATA) != 0,
-            (curF & F_CACHE) != 0
+            (curF & F_CACHE) != 0,
+            curShield
         };
         String[] labels = new String[] {
             "Logins (Cookies & 2FA)",
             "Site Data (Local / Offline)",
-            "Cache (150MB auto-cap)"
+            "Cache (100MB auto-cap)",
+            "Shield (Block Ads/Trackers)"
         };
         new AlertDialog.Builder(act)
             .setTitle(h)
@@ -1275,8 +1278,14 @@ public class W extends P {
             .setPositiveButton("Apply", (d, w) -> {
                 int nf = (ch[0] ? F_LOGIN : 0) | (ch[1] ? F_DATA : 0) | (ch[2] ? F_CACHE : 0);
                 setFlags(h, nf);
+                setShieldOff(h, !ch[3]);
                 boolean wantPriv = (nf == 0);
-                if (t.priv != wantPriv) recreateSession(t, wantPriv, t.desktop, t.url);
+                if (t.priv != wantPriv) {
+                    recreateSession(t, wantPriv, t.desktop, t.url);
+                } else if (curShield != ch[3] && t.sess != null) {
+                    t.sess.getSettings().setUseTrackingProtection(ch[3]);
+                    if (!t.url.isEmpty()) t.sess.reload();
+                }
                 if (rt != null && curF != 0) {
                     long cf = 0;
                     if (!ch[0]) cf |= StorageController.ClearFlags.COOKIES | StorageController.ClearFlags.AUTH_SESSIONS;
@@ -1323,6 +1332,17 @@ public class W extends P {
                 selectTab(idx, true);
             });
             row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView pin = makeBtn(t.pinned ? "P" : "p", 32);
+            pin.setTextSize(13);
+            pin.setTextColor(t.pinned ? 0xFF000000 : 0xFFAAAAAA);
+            pin.setOnClickListener(v -> {
+                t.pinned = !t.pinned;
+                pin.setText(t.pinned ? "P" : "p");
+                pin.setTextColor(t.pinned ? 0xFF000000 : 0xFFAAAAAA);
+                saveTabs();
+                Toast.makeText(act, t.pinned ? "Tab pinned" : "Tab unpinned", Toast.LENGTH_SHORT).show();
+            });
+            row.addView(pin, new LinearLayout.LayoutParams(dp(32), dp(36)));
 
             TextView x = makeBtn("\u00D7", 36);
             x.setTextSize(18);
@@ -1343,8 +1363,7 @@ public class W extends P {
         boolean desk = (t != null && t.desktop);
         String[] items = new String[] {
             "Desktop site: " + (desk ? "ON" : "OFF"),
-            "Background play: " + (bgPlay ? "ON" : "OFF"),
-            "PiP mini-player",
+            "Storage info",
             "Downloads",
             "Find in page",
             "Translate",
@@ -1359,42 +1378,32 @@ public class W extends P {
                 applyDesktop(t, nd);
                 if (t.sess != null && !t.url.isEmpty()) t.sess.reload();
             } else if (w == 1) {
-                bgPlay = !bgPlay;
-                sp.edit().putBoolean("bg_play", bgPlay).apply();
-                for (Tab tb : tabs) {
-                    if (tb.sess != null) tb.sess.getSettings().setSuspendMediaWhenInactive(!bgPlay);
-                }
-                if (bgPlay && (mediaPlaying || activeMs != null)) startMediaService();
-                else if (!bgPlay) stopMediaService();
-                Toast.makeText(act, "Background play: " + (bgPlay ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
+                showStorageDialog();
             } else if (w == 2) {
-                enterPip();
-            } else if (w == 3) {
                 showDownloadsDialog();
-            } else if (w == 4) {
+            } else if (w == 3) {
                 topBar.setVisibility(View.VISIBLE);
                 findBar.setVisibility(View.VISIBLE);
                 findBox.requestFocus();
                 showKb(findBox);
-            } else if (w == 5 && t != null && isWeb(t.url) && t.sess != null) {
+            } else if (w == 4 && t != null && isWeb(t.url) && t.sess != null) {
                 try {
                     t.sess.loadUri("https://translate.google.com/translate?sl=auto&tl=en&u="
                         + URLEncoder.encode(t.url, "UTF-8"));
                 } catch (Exception ignored) {}
-            } else if (w == 6 && t != null && !t.url.isEmpty()) {
+            } else if (w == 5 && t != null && !t.url.isEmpty()) {
                 Intent sh = new Intent(Intent.ACTION_SEND);
                 sh.setType("text/plain");
                 sh.putExtra(Intent.EXTRA_SUBJECT, t.title);
                 sh.putExtra(Intent.EXTRA_TEXT, t.url);
                 act.startActivity(Intent.createChooser(sh, "Share"));
-            } else if (w == 7 && t != null && t.sess != null) {
+            } else if (w == 6 && t != null && t.sess != null) {
                 printCurrentPage(t);
-            } else if (w == 8 && act instanceof A) {
+            } else if (w == 7 && act instanceof A) {
                 ((A) act).pickPatch();
             }
         }).show();
     }
-
     private void doFind(boolean back) {
         Tab t = curTab();
         String q = findBox.getText().toString();
@@ -1506,57 +1515,53 @@ public class W extends P {
         act.startForegroundService(si);
     }
 
-    private void startMediaService() {
-        if (act == null) return;
-        if (mediaSvcOn && svc != null) {
-            updateMediaNotif();
-            return;
+    private long getRealCacheSize(Context c) {
+        long sz = dirSize(c.getCacheDir());
+        File moz = new File(c.getFilesDir(), "mozilla");
+        if (!moz.exists()) return sz;
+        sz += dirSize(new File(moz, "cache2"));
+        File[] subs = moz.listFiles();
+        if (subs != null) {
+            for (File f : subs) if (f.isDirectory()) sz += dirSize(new File(f, "cache2"));
         }
-        mediaSvcOn = true;
-        Intent si = new Intent(act, S.class).setAction(ACT_SVC_MEDIA);
-        act.startForegroundService(si);
+        return sz;
     }
 
-    private void stopMediaService() {
-        mediaSvcOn = false;
-        releaseWake();
-        Service s = svc;
-        if (s == null) return;
-        NotificationManager nm = (NotificationManager) s.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (dlBusy) {
-            if (nm != null) nm.cancel(102);
-        } else {
-            s.stopForeground(true);
-            s.stopSelf();
-        }
-    }
-
-    private void updateMediaNotif() {
-        Service s = svc;
-        if (s == null || !mediaSvcOn) return;
-        NotificationManager nm = (NotificationManager) s.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm != null) nm.notify(102, buildMediaNotif(s));
-    }
-
-    private void acquireWake(Context c) {
-        try {
-            if (wakeLock == null) {
-                PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
-                if (pm != null) {
-                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "m.b:media");
-                    wakeLock.setReferenceCounted(false);
+    private void showStorageDialog() {
+        File moz = new File(act.getFilesDir(), "mozilla");
+        long appCache = dirSize(act.getCacheDir());
+        long mozCache = 0;
+        long siteData = 0;
+        long totalMoz = dirSize(moz);
+        if (moz.exists()) {
+            mozCache += dirSize(new File(moz, "cache2"));
+            siteData += dirSize(new File(moz, "storage"));
+            File[] subs = moz.listFiles();
+            if (subs != null) {
+                for (File f : subs) {
+                    if (f.isDirectory()) {
+                        mozCache += dirSize(new File(f, "cache2"));
+                        siteData += dirSize(new File(f, "storage"));
+                    }
                 }
             }
-            if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire(4L * 60 * 60 * 1000);
-        } catch (Exception ignored) {}
+        }
+        long profDb = Math.max(0, totalMoz - mozCache - siteData);
+        String msg = "Cache (cache2 + app): " + fmtSize(mozCache + appCache)
+            + "\nSite Data (Offline/DB): " + fmtSize(siteData)
+            + "\nLogins & Profile DB: " + fmtSize(profDb)
+            + "\nTotal: " + fmtSize(totalMoz + appCache);
+        new AlertDialog.Builder(act)
+            .setTitle("Storage Info")
+            .setMessage(msg)
+            .setNeutralButton("Clear Cache", (d, w) -> {
+                if (rt != null) rt.getStorageController().clearData(StorageController.ClearFlags.ALL_CACHES);
+                deleteChildren(act.getCacheDir());
+                Toast.makeText(act, "Cache cleared", Toast.LENGTH_SHORT).show();
+            })
+            .setPositiveButton("OK", null)
+            .show();
     }
-
-    private void releaseWake() {
-        try {
-            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
-        } catch (Exception ignored) {}
-    }
-
     private void sweepProfileDisk(Context c) {
         if (!anyCacheEnabled()) deleteChildren(c.getCacheDir());
         File moz = new File(c.getFilesDir(), "mozilla");
@@ -1616,18 +1621,9 @@ public class W extends P {
 
     @Override
     public int onServiceStart(Service s, Intent i, int f, int id) {
-        svc = s;
         NotificationManager nm = (NotificationManager) s.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
             nm.createNotificationChannel(new NotificationChannel("mb_dl", "Downloads", NotificationManager.IMPORTANCE_LOW));
-            nm.createNotificationChannel(new NotificationChannel("mb_media", "Media", NotificationManager.IMPORTANCE_LOW));
-        }
-        String a = (i != null) ? i.getAction() : ACT_SVC_DL;
-        if (ACT_SVC_MEDIA.equals(a)) {
-            mediaSvcOn = true;
-            acquireWake(s);
-            s.startForeground(102, buildMediaNotif(s));
-            return Service.START_NOT_STICKY;
         }
         s.startForeground(101, buildNotif(s, "Downloading", "Starting..."));
         if (!dlBusy) {
@@ -1638,17 +1634,8 @@ public class W extends P {
     }
 
     @Override
-    public void onServiceDestroy(Service s) {
-        if (svc == s) svc = null;
-        mediaSvcOn = false;
-        releaseWake();
-    }
-
-    @Override
     public void onReceive(Context c, Intent i) {
-        if (i == null || i.getAction() == null) return;
-        String a = i.getAction();
-        if (ACT_DL_CANCEL.equals(a)) {
+        if (i != null && ACT_DL_CANCEL.equals(i.getAction())) {
             dlCancel = true;
             dlQ.clear();
             new Thread(() -> {
@@ -1657,44 +1644,9 @@ public class W extends P {
                     if (s != null) s.close();
                 } catch (Exception ignored) {}
             }).start();
-        } else if (ACT_M_TOGGLE.equals(a)) {
-            ui.post(() -> {
-                MediaSession ms = activeMs;
-                if (ms != null) {
-                    if (mediaPlaying) {
-                        userPaused = true;
-                        ms.pause();
-                    } else {
-                        userPaused = false;
-                        ms.play();
-                    }
-                }
-            });
-        } else if (ACT_M_STOP.equals(a)) {
-            ui.post(() -> {
-                userPaused = true;
-                MediaSession ms = activeMs;
-                if (ms != null) ms.stop();
-                mediaPlaying = false;
-                stopMediaService();
-            });
         }
     }
-
-    private Notification buildNotif(Context c, String title, String text) {
-        PendingIntent cancelPi = PendingIntent.getBroadcast(
-            c, 1, new Intent(c, B.class).setAction(ACT_DL_CANCEL),
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(c, "mb_dl")
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setOnlyAlertOnce(true)
-            .setOngoing(true)
-            .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Cancel", cancelPi).build())
-            .build();
-    }
-
+    
     private Notification buildMediaNotif(Context c) {
         PendingIntent togPi = PendingIntent.getBroadcast(
             c, 2, new Intent(c, B.class).setAction(ACT_M_TOGGLE),
@@ -1723,12 +1675,8 @@ public class W extends P {
         } finally {
             dlBusy = false;
             activeDlIn = null;
-            if (mediaSvcOn) {
-                if (nm != null) nm.cancel(101);
-            } else {
-                s.stopForeground(true);
-                s.stopSelf();
-            }
+            s.stopForeground(true);
+            s.stopSelf();
         }
     }
 
@@ -1883,7 +1831,7 @@ public class W extends P {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < tabs.size(); i++) {
             if (i > 0) sb.append('\n');
-            sb.append(tabs.get(i).url);
+            sb.append(tabs.get(i).pinned ? "P|" : "").append(tabs.get(i).url);
         }
         sp.edit().putString("tabs", sb.toString()).putInt("cur", cur).apply();
     }
@@ -1894,6 +1842,10 @@ public class W extends P {
         if (!raw.isEmpty()) {
             for (String u : raw.split("\n", -1)) {
                 Tab t = new Tab();
+                if (u.startsWith("P|")) {
+                    t.pinned = true;
+                    u = u.substring(2);
+                }
                 t.url = u;
                 String h = hostOf(u);
                 t.title = h.isEmpty() ? "New Tab" : h;
