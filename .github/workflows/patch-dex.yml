@@ -32,6 +32,7 @@ jobs:
           fi
           curl -fsSL "https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview-armeabi-v7a/$GV_VER/geckoview-armeabi-v7a-$GV_VER.aar" -o work/gv.aar
           unzip -q -o work/gv.aar classes.jar -d work/libs
+          if [ -f patch_src.zip ]; then rm -rf patch/src/m/b && mkdir -p patch/src/m/b && unzip -q -o patch_src.zip -d patch/src/m/b; fi
           javac -source 8 -target 8 -classpath "$PLAT/android.jar" -d work/base app/src/main/java/m/b/*.java
           javac -source 8 -target 8 -classpath "$PLAT/android.jar:work/base:work/libs/classes.jar" -d work/patch patch/src/m/b/*.java
           "$BT/d8" --release --min-api 29 --lib "$PLAT/android.jar" --classpath work/base --classpath work/libs/classes.jar --output out $(find work/patch -name '*.class')
