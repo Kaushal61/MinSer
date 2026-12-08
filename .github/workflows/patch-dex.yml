@@ -1,7 +1,7 @@
 name: Build m.b patch.dex
 
 on:
-push:
+  push:
     paths:
       - 'patch_src.zip'
   workflow_dispatch:
